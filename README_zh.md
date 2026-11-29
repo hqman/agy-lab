@@ -1,0 +1,168 @@
+# AGY Lab
+
+[English](README.md) | [简体中文](README_zh.md)
+
+面向 macOS Apple Silicon、Windows x64 和 Linux x64 的 Antigravity 本机实验副本，支持在原生模型选择器与 Orchestrator 中使用第三方模型，并可保存多个 Google 账号和 ChatGPT 账号、手动切换当前账号；Windows 构建可选支持 WSL 工作区（实验性）。Lab 使用独立的应用标识（`com.local.agy-lab`）、数据目录、凭据存储和 `agy-lab://` 登录回调，不覆盖原版配置或会话。
+
+> **非官方项目。** AGY Lab 与 Google、Antigravity 或 OpenAI 无官方关联。仓库仅发布项目源码和本地构建脚本，不分发 Antigravity 二进制、`app.asar`、图标、Electron 压缩包或构建好的应用。请使用自己合法取得的 Antigravity 安装包在本机生成副本。修改客户端或使用实验性订阅登录前，请自行确认适用的许可、服务条款和账号资格。
+
+## 连接第三方模型
+
+1. 打开 AGY Lab，照常使用 Google 账号登录主窗口，再打开 **AGY Lab → 账号与模型连接…**。在 Windows 和 Linux 上，这些入口位于系统托盘菜单；没有托盘（例如默认的 GNOME）时，可在应用启动器中右键点击 **Antigravity Lab → 账号与模型连接…**。
+2. 选择连接方式：
+   - **API Key**：输入 OpenAI 兼容服务的接口根地址和 Key，点 **获取模型**。接口地址需使用 HTTPS；未加密的 HTTP 仅接受本机和内网地址（`10.x`、`172.16–31.x`、`192.168.x`、`169.254.x`、IPv6 的 `fc00::/7` 与 `fe80::/10`，以及不带点的主机名和 `.local`、`.internal`、`.home.arpa` 域名），此时 Key 和对话在内网中明文传输。已有连接可从列表复用凭据。同一服务的目录可能包括不支持聊天的模型，可用 **测试工具** 检查工具调用兼容性。
+   - **ChatGPT 订阅（实验性）**：点 **Sign in with ChatGPT**，在浏览器完成授权并允许订阅共享，再点 **获取订阅模型**。可用性取决于账号资格、授权和服务端支持；该连接使用订阅共享额度，达到上限后不会自动切到 API 计费。
+3. 选中模型并点 **添加所选模型**，然后重启 Lab。新增或删除连接都要重启才会更新模型列表。模型与推理档位会出现在原生模型选择器及 **Settings → Models → Orchestrator Settings** 的角色列表中。
+
+推理档位按以下顺序确定：你在「已添加的模型」里通过 **推理** 手动勾选的档位 → 服务在模型列表中上报的档位 → 按模型名识别的内置档位（GPT / o 系列、GLM 5.2+、DeepSeek V4、Kimi K3、Qwen4-Max / Qwen3.8、豆包 Seed 2.1、MiniMax M3.1 Flash、Grok 4.5+、Gemini 2.5+）。选中某个档位时，Lab 在请求里带上 `reasoning_effort`；全部取消勾选则只提供不带该参数的模型本身，适用于不接受这个参数的服务。修改后重启 Lab 生效，**恢复自动识别** 可撤销手动选择。
+
+第三方模型可以与官方模型在同一会话中交替使用，也可以担任 Orchestrator 的规划者或执行者。读写文件、运行命令和工具审批仍由 Antigravity 处理。
+
+### 请求去向与诊断
+
+- 只有选中第三方模型的生成请求会转给对应服务。Lab 重建请求，不复制 Google 的请求头或项目元数据，但**会将生成所需的对话、代码片段及工具结果发给选定服务商**。Google 登录、额度和官方模型请求仍发往 Google；Lab 只在返回的模型目录中追加本地连接。
+- 第三方工具调用以占位签名写入会话，服务商的推理状态由 Lab 在本机保留，供同一服务后续请求使用。针对官方 OpenAI 的 API Key Responses 请求，Lab 会在适用时保持工具列表和系统提示的可缓存前缀稳定，并用增量消息表达提示的变化。缓存命中不作保证。
+- 如果外部请求在收到 HTTP 响应前因网络错误失败（如连接被重置、DNS 解析失败），最多重试 3 次（间隔 1、2、4 秒）；拒绝重定向等确定性错误不重试；收到错误状态、响应开始后失败或用户取消时不重试。最终错误会显示模型、服务商及可用的失败原因（如网络错误码），不会自动换用其他模型。
+- **显示云端请求清单**查看路径、状态码及请求结构统计；清单不记录请求头、令牌、对话正文或文件内容。**导出模型诊断**可查看语言服务给界面的模型列表。分享诊断文件前请先检查其中的模型名、工具名和其他环境信息。
+
+API Key、ChatGPT OAuth 凭据和已保存的 Google 账号副本由 Electron `safeStorage` 保存到 Lab 用户数据目录；macOS 使用系统钥匙串，Windows 使用 DPAPI，Linux 的保护取决于 Electron 选用的系统密钥环。Linux 的后端若为 `basic_text`，仍可保存，但本地保护较弱，**账号与模型连接…** 窗口会明确提示。更多边界说明和漏洞报告方式见 [SECURITY.md](SECURITY.md)。
+
+## 多账号
+
+Google 和 ChatGPT 都可以保留多个账号的登录，同一时间各只使用一个「当前」账号，由你手动切换。入口都在 **账号与模型连接…** 窗口。
+
+### Google 账号
+
+- **记住账号**：在主窗口登录后，该账号会出现在「Google 账号」一栏并标为当前。
+- **添加**：点 **添加 Google 账号**，主窗口变为未登录（原账号已保存），再在主窗口登录另一个账号。
+- **切换**：在目标账号一行点 **切换**，语言服务会重启，主窗口重新加载后即为该账号。本地的历史对话所有账号共用。
+- **移除**：只在本机忘记该账号，不会撤销 Google 授权。
+
+换账号时不要使用主窗口自带的退出登录：它会让 Google 作废该账号的凭据，之后无法再切回。
+
+当前账号的凭据仍由语言服务管理；Lab 切换账号时只改写自己的登录条目。macOS 使用钥匙串，Windows 使用凭据管理器。Linux 多账号切换需要提供 `login` 密钥集合的 Secret Service，以及系统 Python 3 的 libsecret 绑定（例如 Debian/Ubuntu 的 `python3-gi`、`gir1.2-secret-1`）。没有 Secret Service 时，语言服务会使用 Lab 独立的本地文件存储，仍可登录单个账号，不支持多账号切换。其他账号的副本由 Lab 的 `safeStorage` 保存。macOS 已用真实账号验收；Windows 本地工作区与 Linux 桌面的账号切换尚未验收。WSL 工作区的登录保存在发行版内，不支持切换。
+
+### ChatGPT 账号
+
+- **添加**：点 **添加 ChatGPT 账号**，在浏览器授权。授权的是浏览器当前登录的 ChatGPT 账号，添加另一个账号前请先在浏览器里切换；同一账号不能重复添加。
+- **切换**：在目标账号一行点 **切换**，下一次请求起使用该账号的订阅共享额度，无需重启。添加账号不会自动切换，只有第一个账号会自动成为当前。
+- **移除**：退出该账号并尝试撤销授权；移除的是当前账号时，改用列表中的下一个。
+
+已添加的订阅模型由所有 ChatGPT 账号共用。账号套餐不同时，某个模型可能在另一个账号上不可用，可用该账号重新 **获取订阅模型**。切换后首轮请求不会命中提示缓存。
+
+## 本地构建
+
+需要 Python 3.11+、Node.js 22.12+ 和 `@electron/asar`。macOS 构建还需要 Xcode Command Line Tools。
+
+1. 在仓库根目录运行 `npm install` 安装构建工具；也可使用已全局安装并在 `PATH` 中的 `asar`。
+2. 从 [Electron 44.9.1 官方发行页](https://github.com/electron/electron/releases/tag/v44.9.1)获取对应平台的 Electron zip 和 `SHASUMS256.txt`，放进 `build/source/`，将校验清单改名为 `electron-44.9.1-SHASUMS256.txt`。
+3. 按平台运行下方命令。已有成品不会被覆盖；需要并排构建时，可用 `--output` 指定 `dist/` 下的其他输出路径。
+
+### macOS Apple Silicon
+
+需要 `/Applications/Antigravity.app` 中带有效 Google 签名的 Antigravity **2.35.1、2.35.2 或 2.36.0**：
+
+```sh
+python3 scripts/build_app.py --source /Applications/Antigravity.app
+```
+
+输出为 `dist/Antigravity Lab.app`。构建脚本校验原版应用签名和 Electron 压缩包，再对副本中的启动器及语言服务进行本地签名。
+
+### Windows x64
+
+需要 Windows x64 原版 Antigravity **2.35.1、2.35.2 或 2.36.0** 的安装目录。输出为免安装目录 `dist\Antigravity Lab\`。2.36.0 已在 Windows 上完成构建和未登录状态下的启动检查；登录后的使用（包括 Google 账号切换）尚未在 Windows 上验收：
+
+```powershell
+python scripts\build_app.py --source "$env:LOCALAPPDATA\Programs\antigravity"
+```
+
+Windows 不依赖已安装可执行文件的 Authenticode 状态：受支持版本的 `Antigravity.exe` 和 `language_server.exe` 在安装后是 `NotSigned`，但官方 NSIS 安装包本身具有有效 Google LLC 签名。构建会用版本对应的已登记哈希核验 `--source` 下的 `resources\app.asar`、`resources\bin\language_server.exe`，以及 `resources\app.asar.unpacked` 下文件相对路径和内容的确定性树哈希；并核验 ASAR 内的版本和补丁锚点。`resources\bin\` 下若出现未登记的 `.exe`、`.cmd`、`.bat`、`.ps1` 或 `.js`，构建也会停止。Electron ZIP 则使用随附的官方 SHA-256 清单核验，并检查归档内的 Electron 版本。
+
+`--installer` 是可选的额外来源校验。只有显式传入时，脚本才会要求该 NSIS 安装包具有有效 Google LLC Authenticode 签名，且产品版本与已核验的安装目录一致。脚本不会自动寻找安装包：
+
+```powershell
+python scripts\build_app.py --source C:\path\to\antigravity --installer C:\path\to\Antigravity-x64.exe
+```
+
+如果语言服务副本没有 PE 证书表，构建会跳过证书清理；如果存在补丁后失效的尾部证书块，构建会从副本移除它并清零 PE 校验和。Windows 副本使用独立数据目录、Windows 凭据隔离、`agy-lab://` 回调、系统托盘入口及 `com.local.agy-lab` AppUserModelID。
+
+Windows 构建只用到 Python 和 `asar`，也可以在 macOS 上对一份原版 Windows 安装目录运行同一命令（不带 `--installer`）；输入哈希在两个平台上的计算结果相同。
+
+#### WSL 工作区（实验性）
+
+目前只支持 2.36.0。带 WSL 的构建已在 Windows + Ubuntu 上确认可以把随包的 Linux 语言服务安装到发行版并启动；登录和第三方模型交接尚未验收。
+
+WSL 工作区需要在构建时加入同版本官方 Linux x64 语言服务；2.36.0 文件发布于 <https://storage.googleapis.com/antigravity-public/antigravity-hub/2.36.0-5596661662220288/unsigned/language_server-linux-x64>，构建会按登记的 SHA-256 核验并补丁后随 Lab 携带：
+
+```powershell
+python scripts\build_app.py --source "$env:LOCALAPPDATA\Programs\antigravity" --wsl-server C:\path\to\language_server-linux-x64
+```
+
+WSL 里的语言服务还需要能访问 Windows 上的 Lab 模型代理：在 `%UserProfile%\.wslconfig` 的 `[wsl2]` 下加入 `networkingMode=mirrored`（Windows 11 22H2+），执行 `wsl --shutdown` 后重新打开 Lab。Lab 启动 WSL 会话时会从发行版内探测代理（需要发行版里有 `bash`）；探测不通时 WSL 会话仍可使用，但只走 Google 官方模型，Lab 会提示第三方模型不可用。未带 `--wsl-server` 的构建不能连接 WSL。Lab 在发行版内使用独立的 `~/.agy-lab-server` 和 `~/.agy-lab`；与 Windows 一样，全局规则和 Skills 会链接到发行版内原版应用的 `~/.gemini` 副本。SSH 远程工作区仍不支持。
+
+### Linux x64
+
+**实验性**：可以构建并在未登录状态下启动，登录后的功能尚未在真实 Linux 桌面上验收（详见本节末尾）。仅支持官方 Linux x64 Antigravity **2.36.0**，不支持 ARM64，无需安装或启动原版。下载 [Antigravity.tar.gz](https://storage.googleapis.com/antigravity-public/antigravity-hub/2.36.0-5596661662220288/linux-x64/Antigravity.tar.gz) 和官方 `electron-v44.9.1-linux-x64.zip` 及校验清单到 `build/source/`，按前文重命名清单。解压后从仓库根目录运行：
+
+```sh
+tar -xzf build/source/Antigravity.tar.gz -C build/source
+python3 scripts/build_app.py --source build/source/Antigravity-x64
+"dist/Antigravity Lab/Antigravity Lab"
+```
+
+输出是免安装目录 `dist/Antigravity Lab/`，可加 `--zh /path/to/antigravity-zh` 构建中文界面。构建核验原版 ASAR、解包资源树、语言服务和 Electron ZIP；不沿用原版宿主或更新配置。不生成 deb、rpm 或 AppImage。
+
+Linux 构建同样只用到 Python 和 `asar`，也可以在 macOS 上构建后把整个目录拷到 Linux 上运行（压缩包中的可执行权限会保留）。在 macOS 上要直接运行 Linux 的构建脚本，并用 `--output` 避开 macOS 成品的默认路径：
+
+```sh
+python3 scripts/platform_linux.py --source build/source/Antigravity-x64 --output "dist/linux/Antigravity Lab"
+```
+
+**Ubuntu 24.04 等系统上的 Chromium 沙箱**：如果启动时报 `No usable sandbox` 或创建用户命名空间时出现 `Operation not permitted`，请检查内核日志中的 AppArmor 拒绝记录及 `sysctl kernel.apparmor_restrict_unprivileged_userns`。AppArmor 可能阻止新路径下的 Electron 创建沙箱所需的用户命名空间；构建保留官方 ZIP 中 `chrome-sandbox` 的普通执行权限，但不会提升权限或设置 root SUID。不要用 `--no-sandbox` 或全局关闭限制来绕过。管理员可参考 [Chromium 的说明](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)，仅为可信且普通用户不可修改的 Lab 可执行文件绝对路径添加带 `userns,` 的 AppArmor 配置。也可以由管理员在整套成品均由 root 管理、普通用户不可修改的安装目录中，确认 `chrome-sandbox` 来自已核验的 Electron ZIP 后，将它设为 `root:root`、模式 `4755`；不要在可写的便携目录中设置 SUID。
+
+首次启动会在 `~/.local/share/applications/com.local.agy-lab.desktop`（如设置 `XDG_DATA_HOME` 则使用其 `applications/`）写入 Lab 启动器，并通过 `xdg-mime` 注册 `agy-lab://`。浏览器将回调 URL 作为命令行参数交给 Lab，已运行的副本通过 Electron 的单实例事件处理；原版启动器和 `antigravity://` 不变。移动成品目录后，直接运行一次新路径下的可执行文件以更新启动器。启动器目前不带图标，在应用列表中显示为通用图标。
+
+卸载时删除成品目录和上述 `com.local.agy-lab.desktop`（Lab 不会自行移除它）；如需同时清除数据，再删除下面的数据目录。
+
+Lab 与语言服务的数据默认位于 `~/.config/AGY Lab/`（配置了 `XDG_CONFIG_HOME` 时使用其下的 `AGY Lab/`）。与其他平台一样，只有全局规则与 Skills 可通过链接共享；会话和配置文件独立。
+
+已在 Linux x64 的 Xvfb 会话中使用隔离的用户目录验证主窗口启动、语言服务启动、Lab 数据目录隔离、`agy-lab://` 注册，以及从桌面快捷项打开连接窗口。不使用系统密钥环时，连接窗口显示弱保护提示。真实账号登录与回跳、第三方模型交接及 Google 多账号切换均为**未验收**。
+
+### 可选：中文界面
+
+中文界面来自同一作者的 [antigravity-zh](https://github.com/Fanch-hui/antigravity-zh) 项目（MIT 许可证）。本仓库只包含集成代码，不附带它的源码或词库，构建时指向一份它的检出目录即可。构建会执行该目录中的代码，如果使用其他来源的副本，请先确认来源可信：
+
+```sh
+git clone https://github.com/Fanch-hui/antigravity-zh.git /path/to/antigravity-zh
+python3 scripts/build_app.py --source /Applications/Antigravity.app --zh /path/to/antigravity-zh
+```
+
+构建先运行汉化项目的界面兼容性检查，不通过即停止；Antigravity 出新版本后，需要等 antigravity-zh 适配该版本才能带中文界面构建。翻译脚本只在应用主界面文档准备就绪后运行，不开启调试端口，也不作用于内置浏览器标签页。
+
+### 可选：上下文与用量面板
+
+[agy-context-speed](https://github.com/Fanch-hui/agy-context-speed) 是同一作者的 Antigravity 侧边面板插件，显示上下文占用、生成速度、缓存命中和用量。它的安装脚本面向原版应用；Lab 的数据目录是独立的，所以本仓库提供一份补丁 `plugins/agy-context-speed.lab.patch`，让插件只读取 Lab 自己的会话，并增加第三方模型的统计（本会话、本周、本月的用量和等价 API 费用估算，不是订阅账单）。补丁对应上游提交 `58ea9dd`：
+
+```sh
+git clone https://github.com/Fanch-hui/agy-context-speed.git
+cd agy-context-speed
+git apply -p1 /path/to/agy-lab/plugins/agy-context-speed.lab.patch
+```
+
+然后在 Lab 完全退出的状态下手动安装到 Lab 的数据目录（macOS 为 `~/Library/Application Support/AGY Lab/gemini/config`，Windows 为 `%APPDATA%\AGY Lab\gemini\config`，Linux 默认为 `~/.config/AGY Lab/gemini/config`）：
+
+1. 把 `plugin.json`、`sidecars/` 和 `README.md` 复制到该目录下的 `plugins/agy-context-speed/`。
+2. 在该目录的 `config.json` 里加入 `"sidecars": { "agy-context-speed/monitor": { "enabled": true } }`（已有 `sidecars` 时只添加这一项）。
+
+不要对打过补丁的副本运行插件自带的安装脚本，它会装到原版应用的 `~/.gemini`。重新打开 Lab 后，在对话右上角的 **⋮ → Extensions → Context & Speed** 打开面板。WSL 会话的数据在发行版里，面板读不到。
+
+### 验证与常见问题
+
+- `npm test` 运行自动化测试，不需要 Antigravity 安装包或真实账号。测试中的本地 HTTP 服务需要能访问 `127.0.0.1`。真实登录、界面和 Orchestrator 交接需手动验收。
+- `python -m unittest discover -s test -v` 运行 Python 单元测试，包括 PE / ELF 补丁和构建输入验证，不需要真实安装包或 PowerShell。
+- **升级原版后构建失败**：本项目按受支持的版本、输入哈希及补丁锚点检查，不保证新版兼容。请使用支持的版本或等待对应适配，不要跳过校验。
+- **macOS 提示应用无法验证**：Lab 是在本机构建、临时签名的副本，不是 Google 签名或 Apple 公证的发行版。先确认源文件和构建过程可信，再按 macOS 提示处理；不要关闭全局安全检查。
+
+## 许可证
+
+本项目自有源码采用 [MIT 许可证](LICENSE)。Antigravity、Electron、antigravity-zh 和 agy-context-speed 不因本仓库的许可而改变各自的授权条款。
